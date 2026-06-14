@@ -4,10 +4,11 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard, Sparkles, Users, Trophy, CreditCard,
   LogOut, Activity, Menu, X, Bell, Heart, MessageCircle,
-  UserCheck, UserPlus, Check, Gift, Coins, ChevronUp, User, Settings, CalendarDays, RefreshCw,
+  UserCheck, UserPlus, Check, Gift, Coins, ChevronUp, User, Settings, CalendarDays, RefreshCw, Crown,
 } from "lucide-react";
 import { useState, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
+import { apiFetch } from "@/lib/api";
 
 const nav = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -16,7 +17,8 @@ const nav = [
   { to: "/loops", label: "Loops", icon: Users },
   { to: "/leaderboard", label: "Leaderboard", icon: Trophy },
   { to: "/rewards", label: "My Rewards", icon: Gift },
-  { to: "/coaching", label: "Coaching", icon: CreditCard },
+  { to: "/coaching", label: "Coaching", icon: CreditCard, exact: true },
+  { to: "/coaching/subscription", label: "Subscription", icon: Crown },
 ];
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -79,11 +81,7 @@ function NotificationBell() {
   useEffect(() => {
     const fetchNotifications = async () => {
       try {
-        const token = localStorage.getItem("access_token");
-        if (!token) return;
-        const res = await fetch("http://127.0.0.1:8000/api/notifications/", {
-          headers: { Authorization: `Bearer ${token}` },
-        });
+        const res = await apiFetch("http://127.0.0.1:8000/api/notifications/", {}, { redirect: false });
         if (!res.ok) return;
         const data = await res.json();
         if (Array.isArray(data)) {
@@ -283,6 +281,7 @@ function ProfileDropdown({
   displayName,
   initials,
   isPremium,
+  subscriptionTier,
   profilePicUrl,
   onLogout,
   router,
@@ -290,6 +289,7 @@ function ProfileDropdown({
   displayName: string;
   initials: string;
   isPremium: boolean | null;
+  subscriptionTier: string;
   profilePicUrl?: string | null;
   onLogout: () => void;
   router: ReturnType<typeof useRouter>;
@@ -326,7 +326,7 @@ function ProfileDropdown({
         <div className="flex-1 min-w-0">
           <div className="text-sm font-medium truncate">{displayName}</div>
           <div className="text-xs text-muted-foreground">
-            {isPremium === null ? "—" : isPremium ? "Premium" : "Free"}
+            {isPremium === null ? "—" : isPremium ? (subscriptionTier === "pro" ? "Pro" : "Premium") : "Free"}
           </div>
         </div>
         <ChevronUp className={`w-4 h-4 text-muted-foreground transition-transform flex-shrink-0 ${open ? "" : "rotate-180"}`} />
@@ -348,7 +348,7 @@ function ProfileDropdown({
               </div>
               <div className="min-w-0">
                 <p className="text-sm font-semibold truncate">{displayName}</p>
-                <p className="text-xs text-muted-foreground">{isPremium ? "Premium member" : "Free plan"}</p>
+                <p className="text-xs text-muted-foreground">{isPremium ? (subscriptionTier === "pro" ? "Pro member" : "Premium member") : "Free plan"}</p>
               </div>
             </div>
           </div>
@@ -402,6 +402,7 @@ export function AppShell({ children, headerLeft }: { children: React.ReactNode; 
   const [user] = useState<User | null>(() => loadUser());
   const [availablePoints, setAvailablePoints] = useState<number | null>(null);
   const [isPremium, setIsPremium] = useState<boolean | null>(null);
+  const [subscriptionTier, setSubscriptionTier] = useState<string>("free");
   const [displayPoints, setDisplayPoints] = useState(0);
   const [pillVisible, setPillVisible] = useState(false);
   const [profilePicUrl, setProfilePicUrl] = useState<string | null>(null);
@@ -417,36 +418,29 @@ export function AppShell({ children, headerLeft }: { children: React.ReactNode; 
     try {
       const raw = localStorage.getItem("momentm_premium");
       if (raw) {
-        const { expiresAt, email } = JSON.parse(raw);
+        const { expiresAt, email, tier } = JSON.parse(raw);
         const stored = localStorage.getItem("user");
         const currentEmail = stored ? JSON.parse(stored).email : null;
         const emailMatches = email && currentEmail && email === currentEmail;
         if (emailMatches) {
           const days = Math.ceil((new Date(expiresAt).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
-          if (days > 0) setIsPremium(true);
+          if (days > 0) { setIsPremium(true); if (tier) setSubscriptionTier(tier); }
         }
       }
     } catch {}
 
-    const token = localStorage.getItem("access_token");
-    if (!token) return;
-    fetch("http://127.0.0.1:8000/api/rewards/", {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(r => r.json())
+    apiFetch("http://127.0.0.1:8000/api/rewards/", {}, { redirect: false })
+      .then(r => r.ok ? r.json() : null)
       .then(d => {
+        if (!d) { setIsPremium(prev => prev ?? false); return; }
         setAvailablePoints(d.available_points ?? 0);
-        if (d.is_premium) setIsPremium(true);
+        if (d.is_premium) { setIsPremium(true); if (d.subscription_tier) setSubscriptionTier(d.subscription_tier); }
         else setIsPremium(prev => prev ?? false);
       })
-      .catch(() => {
-        setIsPremium(prev => prev ?? false);
-      });
-    fetch("http://127.0.0.1:8000/api/profile/", {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-      .then(r => r.json())
-      .then(d => { if (d.profile_picture_url) setProfilePicUrl(d.profile_picture_url); })
+      .catch(() => { setIsPremium(prev => prev ?? false); });
+    apiFetch("http://127.0.0.1:8000/api/profile/", {}, { redirect: false })
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d?.profile_picture_url) setProfilePicUrl(d.profile_picture_url); })
       .catch(() => {});
   }, []);
 
@@ -512,7 +506,7 @@ export function AppShell({ children, headerLeft }: { children: React.ReactNode; 
 
           <nav className="flex flex-col gap-1 flex-1">
             {nav.map((n) => {
-              const active = path.startsWith(n.to);
+              const active = (n as { exact?: boolean }).exact ? path === n.to : path.startsWith(n.to);
               return (
                 <Link key={n.to} href={n.to} onClick={() => setOpen(false)}
                   className={cn(
@@ -548,6 +542,7 @@ export function AppShell({ children, headerLeft }: { children: React.ReactNode; 
             displayName={displayName}
             initials={initials}
             isPremium={isPremium}
+            subscriptionTier={subscriptionTier}
             profilePicUrl={profilePicUrl}
             onLogout={handleLogout}
             router={router}

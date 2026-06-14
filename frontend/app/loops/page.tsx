@@ -1,7 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { authHeaders, handleUnauthorized, apiFetch } from "@/lib/api";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -92,23 +94,6 @@ interface Post {
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-function authHeaders(): Record<string, string> {
-  const token = localStorage.getItem("access_token");
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
-
-function handleUnauthorized() {
-  localStorage.removeItem("access_token");
-  localStorage.removeItem("refresh_token");
-  localStorage.removeItem("user");
-  window.location.href = "/";
-}
-
-async function apiFetch(url: string, options?: RequestInit): Promise<Response> {
-  const res = await fetch(url, { ...options, headers: { ...authHeaders(), ...(options?.headers || {}) } });
-  if (res.status === 401) handleUnauthorized();
-  return res;
-}
 
 function getMemberSince(dateStr: string) {
   const date = new Date(dateStr);
@@ -340,19 +325,41 @@ function LoopDetailModal({ loop, onClose, onJoin, onViewLoop }: {
 }) {
   const [loading, setLoading] = useState(false);
   const [justJoined, setJustJoined] = useState(false);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+
+  const doLeave = async () => {
+    setLoading(true);
+    try {
+      await fetch(`${API}/loops/${loop.id}/leave/`, { method: "POST", headers: authHeaders() });
+    } catch { }
+    onJoin(loop.id, "leave");
+    setLoading(false);
+    setLeaveConfirmOpen(false);
+    onClose();
+  };
 
   const handleJoin = async () => {
+    if (loop.joined) { setLeaveConfirmOpen(true); return; }
     setLoading(true);
-    const action = loop.joined ? "leave" : "join";
     try {
-      await fetch(`${API}/loops/${loop.id}/${action}/`, { method: "POST", headers: authHeaders() });
+      await fetch(`${API}/loops/${loop.id}/join/`, { method: "POST", headers: authHeaders() });
     } catch { }
-    onJoin(loop.id, action);
-    if (action === "join" && !loop.is_private) setJustJoined(true);
+    onJoin(loop.id, "join");
+    if (!loop.is_private) setJustJoined(true);
     setLoading(false);
   };
 
   return (
+    <>
+    <ConfirmModal
+      open={leaveConfirmOpen}
+      title={`Leave "${loop.name}"?`}
+      description="You will lose access to this loop's posts. You can rejoin later if it's public."
+      confirmLabel="Leave loop"
+      loading={loading}
+      onConfirm={doLeave}
+      onClose={() => setLeaveConfirmOpen(false)}
+    />
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-foreground/20 backdrop-blur-sm" onClick={onClose} />
       <Card className="glass-strong border-0 w-full max-w-md p-6 relative z-10 space-y-4">
@@ -413,6 +420,7 @@ function LoopDetailModal({ loop, onClose, onJoin, onViewLoop }: {
         </div>
       </Card>
     </div>
+    </>
   );
 }
 
@@ -444,8 +452,8 @@ function DeleteLoopModal({ loop, onClose, onConfirm }: { loop: Loop; onClose: ()
           <p className="text-sm text-muted-foreground mt-1">This will permanently delete the loop. This cannot be undone.</p>
         </div>
         <div className="flex gap-2">
-          <Button variant="outline" className="flex-1" onClick={onClose}>Cancel</Button>
           <Button className="flex-1 bg-red-500 hover:bg-red-600 text-white border-0" onClick={onConfirm}>Delete Loop</Button>
+          <Button variant="outline" className="flex-1" onClick={onClose}>Cancel</Button>
         </div>
       </Card>
     </div>
@@ -741,19 +749,40 @@ function LoopCard({ loop, onJoinLeave, onEdit, onDelete }: {
   onDelete?: (loop: Loop) => void;
 }) {
   const [loading, setLoading] = useState(false);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+
+  const doLeave = async () => {
+    setLoading(true);
+    try {
+      await fetch(`${API}/loops/${loop.id}/leave/`, { method: "POST", headers: authHeaders() });
+    } catch { }
+    onJoinLeave(loop.id, "leave");
+    setLoading(false);
+    setLeaveConfirmOpen(false);
+  };
 
   const handleClick = async () => {
     if (loop.pending) return;
+    if (loop.joined) { setLeaveConfirmOpen(true); return; }
     setLoading(true);
-    const action = loop.joined ? "leave" : "join";
     try {
-      await fetch(`${API}/loops/${loop.id}/${action}/`, { method: "POST", headers: authHeaders() });
+      await fetch(`${API}/loops/${loop.id}/join/`, { method: "POST", headers: authHeaders() });
     } catch { }
-    onJoinLeave(loop.id, action);
+    onJoinLeave(loop.id, "join");
     setLoading(false);
   };
 
   return (
+    <>
+    <ConfirmModal
+      open={leaveConfirmOpen}
+      title={`Leave "${loop.name}"?`}
+      description="You will lose access to this loop's posts. You can rejoin later if it's public."
+      confirmLabel="Leave loop"
+      loading={loading}
+      onConfirm={doLeave}
+      onClose={() => setLeaveConfirmOpen(false)}
+    />
     <Card className="glass border-0 p-5 hover:shadow-[var(--shadow-elegant)] transition-all hover:-translate-y-0.5 flex flex-col">
       <div className="flex items-start justify-between mb-3">
         <LoopAvatar loop={loop} size="md" />
@@ -792,6 +821,7 @@ function LoopCard({ loop, onJoinLeave, onEdit, onDelete }: {
         {loop.created_by_me && <Badge className="text-xs gradient-bg text-primary-foreground border-0">Admin</Badge>}
       </div>
     </Card>
+    </>
   );
 }
 
@@ -828,14 +858,16 @@ function PostCard({ post, loops, onLikePost, onAddComment, onLikeComment, onDele
     setPosting(false);
   };
 
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+
   const handleDelete = async () => {
-    if (!confirm("Delete this post?")) return;
     setDeleting(true);
     try {
       await fetch(`${API}/posts/${post.id}/delete/`, { method: "DELETE", headers: authHeaders() });
       onDeletePost(post.id);
     } catch { }
     setDeleting(false);
+    setConfirmDeleteOpen(false);
   };
 
   const handleSaveEdit = async () => {
@@ -875,6 +907,15 @@ function PostCard({ post, loops, onLikePost, onAddComment, onLikeComment, onDele
   return (
     <>
       {lightboxSrc && <ImageLightbox src={lightboxSrc} onClose={() => setLightboxSrc(null)} />}
+      <ConfirmModal
+        open={confirmDeleteOpen}
+        title="Delete post?"
+        description="This will permanently delete your post. This cannot be undone."
+        confirmLabel="Delete post"
+        loading={deleting}
+        onConfirm={handleDelete}
+        onClose={() => setConfirmDeleteOpen(false)}
+      />
       <Card className="glass border-0 p-4">
         <div className="flex gap-3">
           {post.is_mine ? (
@@ -912,7 +953,7 @@ function PostCard({ post, loops, onLikePost, onAddComment, onLikeComment, onDele
                     className="text-muted-foreground hover:text-primary transition-colors p-1 rounded-lg hover:bg-accent">
                     <Pencil className="w-3.5 h-3.5" />
                   </button>
-                  <button onClick={handleDelete} disabled={deleting}
+                  <button onClick={() => setConfirmDeleteOpen(true)} disabled={deleting}
                     className="text-muted-foreground hover:text-red-500 transition-colors p-1 rounded-lg hover:bg-red-50">
                     {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
                   </button>

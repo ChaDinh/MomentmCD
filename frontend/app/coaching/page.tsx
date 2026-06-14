@@ -8,31 +8,15 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Calendar } from "@/components/ui/calendar";
 import {
-  Check, Star, Calendar as CalendarIcon, Sparkles, CheckCircle,
+  Star, Calendar as CalendarIcon, Sparkles, CheckCircle,
   Loader2, Clock, Search, X, Award, Users, MessageCircle, Globe,
-  ChevronRight, ThumbsUp,
+  ThumbsUp,
 } from "lucide-react";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import { usePremium } from "@/hooks/usePremium";
-import { useRouter } from "next/navigation";
 
 // ─── Data ────────────────────────────────────────────────────────────────────
-
-const tiers = [
-  {
-    name: "Free", price: "$0", desc: "Get started with the essentials.",
-    features: ["Basic activity tracking", "Join up to 3 Loops", "Weekly AI insights", "Community feed"],
-  },
-  {
-    name: "Premium", price: "$12", featured: true, desc: "Unlock the full Momentm experience.",
-    features: ["Everything in Free", "Unlimited Loops & Challenges", "Daily AI recalibration", "Predictive performance graphs", "Priority badges & rewards", "1 free coaching session / mo"],
-  },
-  {
-    name: "Pro", price: "$29", desc: "For serious athletes & teams.",
-    features: ["Everything in Premium", "1-on-1 coach matching", "Custom training plans", "Advanced analytics export", "Team Loops"],
-  },
-];
 
 const coaches = [
   {
@@ -393,8 +377,7 @@ function ProfileModal({ coach, onClose, onBook }: { coach: Coach; onClose: () =>
 
 export default function CoachingPage() {
   const { isPremium, daysRemaining } = usePremium();
-  const router = useRouter();
-  const [activeTab, setActiveTab] = useState("pricing");
+  const [activeTab, setActiveTab] = useState("coaches");
   const [search, setSearch] = useState("");
   const [activeCategory, setActiveCategory] = useState("All");
 
@@ -473,7 +456,6 @@ export default function CoachingPage() {
 
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="glass">
-            {!isPremium && <TabsTrigger value="pricing">Pricing</TabsTrigger>}
             <TabsTrigger value="coaches">Find a Coach</TabsTrigger>
             {isPremium && (
               <div className="flex items-center gap-1.5 px-3 py-1 text-xs font-medium text-yellow-700">
@@ -482,72 +464,6 @@ export default function CoachingPage() {
               </div>
             )}
           </TabsList>
-
-          {/* ── Pricing ── */}
-          {!isPremium && (
-            <TabsContent value="pricing" className="mt-6">
-              <div className="grid md:grid-cols-3 gap-6">
-                {tiers.map((t) => (
-                  <div
-                    key={t.name}
-                    className={`group relative rounded-2xl p-6 cursor-pointer transition-all duration-300 ease-out ${
-                      t.featured
-                        ? "bg-gradient-to-b from-primary/5 to-primary/10 ring-2 ring-primary shadow-[0_8px_32px_rgba(99,102,241,0.18)] hover:shadow-[0_16px_48px_rgba(99,102,241,0.28)] hover:-translate-y-2 hover:scale-[1.02]"
-                        : "glass hover:shadow-xl hover:-translate-y-1 hover:ring-2 hover:ring-primary/30 hover:scale-[1.01]"
-                    }`}
-                    onClick={() => {
-                      if (t.name === "Premium") router.push("/payment?plan=premium");
-                      else if (t.name === "Pro") router.push("/payment?plan=pro");
-                    }}
-                  >
-                    {t.featured && (
-                      <div className="absolute -top-3.5 left-1/2 -translate-x-1/2">
-                        <Badge className="gradient-bg text-primary-foreground px-3 py-1 shadow-md">
-                          <Sparkles className="w-3 h-3 mr-1" />Most popular
-                        </Badge>
-                      </div>
-                    )}
-                    <div className="mb-4">
-                      <h3 className={`font-bold text-xl transition-colors duration-200 ${t.featured ? "text-primary" : "group-hover:text-primary"}`}>{t.name}</h3>
-                      <p className="text-sm text-muted-foreground mt-1">{t.desc}</p>
-                    </div>
-                    <div className="mb-6">
-                      <div className="flex items-end gap-1">
-                        <span className="text-5xl font-bold tracking-tight">{t.price}</span>
-                        <span className="text-muted-foreground mb-2">/mo</span>
-                      </div>
-                    </div>
-                    <button
-                      className={`w-full py-2.5 rounded-xl text-sm font-semibold mb-6 transition-all duration-200 ${
-                        t.name === "Free"
-                          ? "border-2 border-border text-muted-foreground cursor-default"
-                          : t.featured
-                            ? "gradient-bg text-primary-foreground shadow-md hover:shadow-lg hover:opacity-90 active:scale-95"
-                            : "border-2 border-primary/40 text-primary hover:bg-primary hover:text-primary-foreground hover:border-primary active:scale-95"
-                      }`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (t.name === "Premium") router.push("/payment?plan=premium");
-                        else if (t.name === "Pro") router.push("/payment?plan=pro");
-                      }}
-                    >
-                      {t.name === "Free" ? "Current plan" : "Upgrade →"}
-                    </button>
-                    <ul className="space-y-3">
-                      {t.features.map((f) => (
-                        <li key={f} className="flex items-start gap-2.5 text-sm">
-                          <div className={`w-5 h-5 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 ${t.featured ? "bg-primary/15" : "bg-primary/10 group-hover:bg-primary/20"}`}>
-                            <Check className="w-3 h-3 text-primary" />
-                          </div>
-                          <span className="text-muted-foreground">{f}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </div>
-            </TabsContent>
-          )}
 
           {/* ── Find a Coach ── */}
           <TabsContent value="coaches" className="mt-6 space-y-4">

@@ -18,6 +18,7 @@ import {
 } from "recharts";
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import { cn } from "@/lib/utils";
 
 const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000/api";
@@ -137,6 +138,7 @@ function getConsistencyLabel(score: number): string {
 
 function Dashboard() {
   const router = useRouter();
+  const { data: session, status: sessionStatus } = useSession();
   const [user, setUser] = useState<{ email: string; first_name: string; last_name: string; two_factor_enabled?: boolean } | null>(null);
   const [activities, setActivities] = useState<ActivityLog[]>([]);
   const [trendData, setTrendData] = useState<{ day: string; steps: number; calories: number }[]>([]);
@@ -210,6 +212,13 @@ function Dashboard() {
   };
 
   useEffect(() => {
+    if (sessionStatus === "loading") return;
+    const s = session as any;
+    if (s?.djangoTokens && !localStorage.getItem("access_token")) {
+      localStorage.setItem("access_token", s.djangoTokens.access);
+      localStorage.setItem("refresh_token", s.djangoTokens.refresh);
+      localStorage.setItem("user", JSON.stringify(s.djangoUser));
+    }
     const token = localStorage.getItem("access_token");
     const stored = localStorage.getItem("user");
     if (!token || !stored) { router.push("/"); return; }
@@ -224,7 +233,7 @@ function Dashboard() {
         }
       }).catch(() => {});
     fetchAll(token);
-  }, []);
+  }, [sessionStatus, session]);
 
   const handleLogActivity = async (e: React.FormEvent) => {
     e.preventDefault();

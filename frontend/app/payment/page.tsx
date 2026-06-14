@@ -94,12 +94,13 @@ function CheckoutForm({ plan, planKey }: { plan: typeof PLANS[string]; planKey: 
 
       if (paymentIntent?.status === "succeeded") {
         // 3. Activate premium locally + on backend
-        activatePremium();
+        activatePremium(planKey as "premium" | "pro");
         const token = localStorage.getItem("access_token");
         if (token) {
           fetch("http://127.0.0.1:8000/api/activate-premium/", {
             method: "POST",
-            headers: { Authorization: `Bearer ${token}` },
+            headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ tier: planKey }),
           }).catch((err) => console.error("[premium] backend activation failed:", err));
         }
 

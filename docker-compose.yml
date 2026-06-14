@@ -9,9 +9,9 @@ services:
       - DEBUG=True
     env_file:
       - ./backend/.env
-    dns:
-      - 8.8.8.8
-      - 8.8.4.4
+    extra_hosts:
+      - "aws-1-ap-southeast-1.pooler.supabase.com:54.179.210.0"
+      - "aws-1-ap-southeast-1.pooler.supabase.com:13.213.241.248"
     restart: unless-stopped
 
   frontend:

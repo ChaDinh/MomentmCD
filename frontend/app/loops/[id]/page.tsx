@@ -1,6 +1,7 @@
 "use client";
 import { useParams, useRouter } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmModal } from "@/components/ConfirmModal";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -171,14 +172,16 @@ function PostCard({ post, onLikePost, onAddComment, onLikeComment, onDeletePost,
     setPosting(false);
   };
 
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+
   const handleDelete = async () => {
-    if (!confirm("Delete this post?")) return;
     setDeleting(true);
     try {
       await fetch(`${API}/posts/${post.id}/delete/`, { method: "DELETE", headers: authHeaders() });
       onDeletePost(post.id);
     } catch { }
     setDeleting(false);
+    setConfirmDeleteOpen(false);
   };
 
   const handleSaveEdit = async () => {
@@ -216,6 +219,15 @@ function PostCard({ post, onLikePost, onAddComment, onLikeComment, onDeletePost,
   return (
     <>
       {lightboxSrc && <ImageLightbox src={lightboxSrc} onClose={() => setLightboxSrc(null)} />}
+      <ConfirmModal
+        open={confirmDeleteOpen}
+        title="Delete post?"
+        description="This will permanently delete your post. This cannot be undone."
+        confirmLabel="Delete post"
+        loading={deleting}
+        onConfirm={handleDelete}
+        onClose={() => setConfirmDeleteOpen(false)}
+      />
       <Card className="glass border-0 p-4">
         <div className="flex gap-3">
           <div className="w-10 h-10 rounded-full gradient-bg flex items-center justify-center text-primary-foreground font-semibold text-sm flex-shrink-0">
@@ -233,7 +245,7 @@ function PostCard({ post, onLikePost, onAddComment, onLikeComment, onDeletePost,
                     className="text-muted-foreground hover:text-primary transition-colors p-1 rounded-lg hover:bg-accent">
                     <Pencil className="w-3.5 h-3.5" />
                   </button>
-                  <button onClick={handleDelete} disabled={deleting}
+                  <button onClick={() => setConfirmDeleteOpen(true)} disabled={deleting}
                     className="text-muted-foreground hover:text-red-500 transition-colors p-1 rounded-lg hover:bg-red-50">
                     {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
                   </button>
@@ -410,10 +422,11 @@ function TopContributors({ loopId }: { loopId: string }) {
 
 const PRESET_TAGS = ["Running", "Mind", "Strength", "Nutrition", "Cycling", "Recovery", "Sleep", "Other"];
 
-function EditLoopSettingsModal({ loop, onClose, onSave }: {
+function EditLoopSettingsModal({ loop, onClose, onSave, onDelete }: {
   loop: Loop;
   onClose: () => void;
   onSave: (updated: Partial<Loop>) => void;
+  onDelete?: () => void;
 }) {
   const [name, setName] = useState(loop.name);
   const [desc, setDesc] = useState(loop.desc);
@@ -421,6 +434,7 @@ function EditLoopSettingsModal({ loop, onClose, onSave }: {
   const [isPrivate, setIsPrivate] = useState(loop.is_private);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [imagePreview, setImagePreview] = useState<string | null>(loop.image_url || null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -560,6 +574,34 @@ function EditLoopSettingsModal({ loop, onClose, onSave }: {
             Save Changes
           </Button>
         </div>
+
+        {onDelete && (
+          <>
+            <div className="h-px bg-border/50" />
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-sm font-semibold text-red-600">Delete loop</p>
+                <p className="text-xs text-muted-foreground mt-0.5">Permanently delete this loop and all its posts.</p>
+              </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setDeleteConfirmOpen(true)}
+                className="text-red-500 border-red-200 hover:bg-red-50 hover:border-red-300 flex-shrink-0"
+              >
+                <Trash2 className="w-3.5 h-3.5 mr-1.5" /> Delete
+              </Button>
+            </div>
+            <ConfirmModal
+              open={deleteConfirmOpen}
+              title={`Delete "${loop.name}"?`}
+              description="This will permanently delete the loop and all its posts. This cannot be undone."
+              confirmLabel="Delete loop"
+              onConfirm={onDelete}
+              onClose={() => setDeleteConfirmOpen(false)}
+            />
+          </>
+        )}
       </Card>
     </div>
   );
@@ -577,6 +619,7 @@ export default function LoopDetailPage() {
   const [loadingLoop, setLoadingLoop] = useState(true);
   const [loadingPosts, setLoadingPosts] = useState(true);
   const [joining, setJoining] = useState(false);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [draft, setDraft] = useState("");
   const [posting, setPosting] = useState(false);
   const [postError, setPostError] = useState("");
@@ -642,17 +685,28 @@ export default function LoopDetailPage() {
     if (mounted) { fetchLoop(); fetchPosts(); }
   }, [mounted, fetchLoop, fetchPosts]);
 
-  const handleJoinLeave = async () => {
+  const doLeave = async () => {
     if (!loop) return;
     setJoining(true);
-    const action = loop.joined ? "leave" : "join";
     try {
-      await fetch(`${API}/loops/${loop.id}/${action}/`, { method: "POST", headers: authHeaders() });
+      await fetch(`${API}/loops/${loop.id}/leave/`, { method: "POST", headers: authHeaders() });
+      setLoop((prev) => prev ? { ...prev, joined: false, pending: false, members: prev.members - 1 } : null);
+    } catch { }
+    setJoining(false);
+    setLeaveConfirmOpen(false);
+  };
+
+  const handleJoinLeave = async () => {
+    if (!loop) return;
+    if (loop.joined) { setLeaveConfirmOpen(true); return; }
+    setJoining(true);
+    try {
+      await fetch(`${API}/loops/${loop.id}/join/`, { method: "POST", headers: authHeaders() });
       setLoop((prev) => prev ? {
         ...prev,
-        joined: action === "join" && !prev.is_private,
-        pending: action === "join" && prev.is_private,
-        members: action === "join" && !prev.is_private ? prev.members + 1 : action === "leave" ? prev.members - 1 : prev.members,
+        joined: !prev.is_private,
+        pending: prev.is_private,
+        members: !prev.is_private ? prev.members + 1 : prev.members,
       } : null);
     } catch { }
     setJoining(false);
@@ -809,11 +863,26 @@ export default function LoopDetailPage() {
 
   return (
     <AppShell headerLeft={backButton}>
+      <ConfirmModal
+        open={leaveConfirmOpen}
+        title={loop ? `Leave "${loop.name}"?` : "Leave loop?"}
+        description="You will lose access to this loop's posts. You can rejoin later if it's public."
+        confirmLabel="Leave loop"
+        loading={joining}
+        onConfirm={doLeave}
+        onClose={() => setLeaveConfirmOpen(false)}
+      />
       {showSettings && loop && (
         <EditLoopSettingsModal
           loop={loop}
           onClose={() => setShowSettings(false)}
           onSave={(updated) => setLoop((prev) => prev ? { ...prev, ...updated } : null)}
+          onDelete={loop.created_by_me ? async () => {
+            try {
+              await fetch(`${API}/loops/${loop.id}/delete/`, { method: "DELETE", headers: authHeaders() });
+            } catch { }
+            router.push("/loops");
+          } : undefined}
         />
       )}
 

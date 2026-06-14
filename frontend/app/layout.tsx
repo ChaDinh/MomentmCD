@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { Toaster } from "@/components/ui/sonner";
+import NextAuthProvider from "@/components/SessionProvider";
 
 export const metadata: Metadata = {
   title: "Momentm — Build habits, together",
@@ -15,7 +16,9 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
-        {children}
+        <NextAuthProvider>
+          {children}
+        </NextAuthProvider>
         <Toaster />
       </body>
     </html>

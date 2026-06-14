@@ -3,6 +3,7 @@ from . import views
 
 urlpatterns = [
     # Auth
+    path('social-auth/', views.social_auth_view, name='social-auth'),
     path('signup/', views.signup_view, name='signup'),
     path('verify-otp/', views.verify_otp_view, name='verify-otp'),
     path('resend-otp/', views.resend_otp_view, name='resend-otp'),
@@ -14,6 +15,7 @@ urlpatterns = [
     path('toggle-2fa/', views.toggle_2fa_view, name='toggle-2fa'),
     path('forgot-password/', views.forgot_password_view, name='forgot-password'),
     path('reset-password/', views.reset_password_view, name='reset-password'),
+    path('change-password/', views.change_password_view, name='change-password'),
     # Posts
     path('posts/', views.get_posts_view, name='get-posts'),
     path('posts/mine/', views.get_my_posts_view, name='my-posts'),
@@ -83,4 +85,7 @@ urlpatterns = [
     path('follow-requests/<int:follow_id>/deny/', views.deny_follow_view, name='deny-follow'),
     # Loop members
     path('loops/<int:loop_id>/members/', views.loop_members_view, name='loop-members'),
+    # AI conversations
+    path('ai/conversations/', views.ai_conversations_view, name='ai-conversations'),
+    path('ai/conversations/<int:conv_id>/', views.ai_conversation_detail_view, name='ai-conversation-detail'),
 ]

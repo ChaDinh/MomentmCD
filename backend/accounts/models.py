@@ -54,8 +54,10 @@ class UserProfile(models.Model):
     two_factor_enabled = models.BooleanField(default=False)
     two_factor_otp = models.CharField(max_length=6, blank=True, null=True)
     two_factor_otp_created_at = models.DateTimeField(blank=True, null=True)
+    TIER_CHOICES = [('free', 'Free'), ('premium', 'Premium'), ('pro', 'Pro')]
     is_premium = models.BooleanField(default=False)
     premium_expires_at = models.DateTimeField(blank=True, null=True)
+    subscription_tier = models.CharField(max_length=10, choices=TIER_CHOICES, default='free')
     privacy = models.CharField(max_length=20, choices=PRIVACY_CHOICES, default='public')
     bio = models.TextField(blank=True, default='')
     profile_picture_url = models.URLField(max_length=1000, blank=True, null=True)
@@ -303,6 +305,20 @@ class UserGoal(models.Model):
 
     def __str__(self):
         return f"{self.user.email} - {self.goal_text[:50]}"
+
+
+class AIConversation(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='ai_conversations')
+    title = models.CharField(max_length=100, default='New Chat')
+    messages = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+
+    def __str__(self):
+        return f"{self.user.email} — {self.title}"
 
 
 class WeeklyPlan(models.Model):

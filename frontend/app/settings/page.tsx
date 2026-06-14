@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { Shield, Trash2, Loader2, X, ArrowLeft, Check } from "lucide-react";
+import { Shield, Trash2, Loader2, X, ArrowLeft, Check, Lock, Eye, EyeOff, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
@@ -43,6 +43,14 @@ export default function SettingsPage() {
   const [tfaLoading, setTfaLoading] = useState(false);
   const [tfaMessage, setTfaMessage] = useState("");
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [cpCurrent, setCpCurrent] = useState("");
+  const [cpNew, setCpNew] = useState("");
+  const [cpConfirm, setCpConfirm] = useState("");
+  const [showCpCurrent, setShowCpCurrent] = useState(false);
+  const [showCpNew, setShowCpNew] = useState(false);
+  const [showCpConfirm, setShowCpConfirm] = useState(false);
+  const [cpLoading, setCpLoading] = useState(false);
+  const [showSecurityPanel, setShowSecurityPanel] = useState(false);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteError, setDeleteError] = useState("");
   const [fitness, setFitness] = useState<FitnessProfile>({
@@ -80,6 +88,37 @@ export default function SettingsPage() {
       .then(d => { setFitness(d); setFitnessLoaded(true); })
       .catch(() => setFitnessLoaded(true));
   }, []);
+
+  const cpChecks = {
+    length: cpNew.length >= 8,
+    upper: /[A-Z]/.test(cpNew),
+    number: /[0-9]/.test(cpNew),
+    special: /[^a-zA-Z0-9]/.test(cpNew),
+  };
+
+  const handleChangePassword = async () => {
+    if (!cpCurrent) { toast.error("Enter your current password."); return; }
+    if (!Object.values(cpChecks).every(Boolean)) { toast.error("New password does not meet requirements."); return; }
+    if (cpNew !== cpConfirm) { toast.error("Passwords do not match."); return; }
+    setCpLoading(true);
+    try {
+      const res = await fetch(`${API}/change-password/`, {
+        method: "POST",
+        headers: { ...authHeaders(), "Content-Type": "application/json" },
+        body: JSON.stringify({ current_password: cpCurrent, new_password: cpNew, confirm_password: cpConfirm }),
+      });
+      const d = await res.json();
+      if (res.ok) {
+        toast.success("Password changed successfully.");
+        setCpCurrent(""); setCpNew(""); setCpConfirm("");
+      } else {
+        toast.error(d.error || "Failed to change password.");
+      }
+    } catch {
+      toast.error("Cannot connect to server.");
+    }
+    setCpLoading(false);
+  };
 
   const handleToggle2FA = async () => {
     setTfaLoading(true);
@@ -189,15 +228,15 @@ export default function SettingsPage() {
                 <p className="text-sm text-red-500 bg-red-50 rounded-lg px-3 py-2 mb-3">{deleteError}</p>
               )}
               <div className="flex gap-3">
-                <Button variant="outline" onClick={() => { setShowDeleteConfirm(false); setDeleteError(""); }} className="flex-1">
-                  Cancel
-                </Button>
                 <Button
                   onClick={handleDeleteAccount}
                   disabled={deleteLoading}
                   className="flex-1 bg-red-500 hover:bg-red-600 text-white border-0"
                 >
                   {deleteLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Delete permanently"}
+                </Button>
+                <Button variant="outline" onClick={() => { setShowDeleteConfirm(false); setDeleteError(""); }} className="flex-1">
+                  Cancel
                 </Button>
               </div>
             </div>
@@ -389,13 +428,78 @@ export default function SettingsPage() {
             <p className="text-sm font-medium">{user.email}</p>
           </Card>
 
-          {/* Two-factor authentication */}
-          <Card className="glass border-0 p-5">
-            <div className="flex items-start gap-4">
-              <div className="w-10 h-10 rounded-xl gradient-bg flex items-center justify-center flex-shrink-0">
-                <Shield className="w-5 h-5 text-primary-foreground" />
+          {/* Password and security — collapsible */}
+          <Card className="glass border-0 overflow-hidden">
+            <button
+              onClick={() => setShowSecurityPanel(v => !v)}
+              className="w-full flex items-center justify-between p-5 hover:bg-accent/40 transition-colors"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl gradient-bg flex items-center justify-center flex-shrink-0">
+                  <Shield className="w-5 h-5 text-primary-foreground" />
+                </div>
+                <div className="text-left">
+                  <p className="text-sm font-semibold">Password and security</p>
+                  <p className="text-xs text-muted-foreground">Change password · Two-factor authentication</p>
+                </div>
               </div>
-              <div className="flex-1">
+              <ChevronRight className={`w-4 h-4 text-muted-foreground transition-transform ${showSecurityPanel ? "rotate-90" : ""}`} />
+            </button>
+
+            {showSecurityPanel && (
+              <div className="px-5 pb-5 space-y-6 border-t border-border/50 pt-5">
+
+                {/* Change password */}
+                <div className="space-y-3">
+                  <p className="text-sm font-semibold">Change password</p>
+                  {[
+                    { id: "cp-current", label: "Current password",     value: cpCurrent, set: setCpCurrent, show: showCpCurrent, toggle: () => setShowCpCurrent(v => !v) },
+                    { id: "cp-new",     label: "New password",          value: cpNew,     set: setCpNew,     show: showCpNew,     toggle: () => setShowCpNew(v => !v) },
+                    { id: "cp-confirm", label: "Confirm new password",  value: cpConfirm, set: setCpConfirm, show: showCpConfirm, toggle: () => setShowCpConfirm(v => !v) },
+                  ].map(({ id, label, value, set, show, toggle }) => (
+                    <div key={id} className="space-y-1.5">
+                      <Label className="text-xs">{label}</Label>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                          id={id}
+                          type={show ? "text" : "password"}
+                          className="pl-9 pr-9"
+                          value={value}
+                          onChange={e => set(e.target.value)}
+                        />
+                        <button type="button" onClick={toggle} tabIndex={-1}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                          {show ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+
+                  {cpNew.length > 0 && (
+                    <div className="grid grid-cols-2 gap-1">
+                      {([
+                        [cpChecks.length,  "At least 8 characters"],
+                        [cpChecks.upper,   "1 uppercase letter"],
+                        [cpChecks.number,  "1 number"],
+                        [cpChecks.special, "1 special character"],
+                      ] as [boolean, string][]).map(([met, lbl]) => (
+                        <div key={lbl} className={`flex items-center gap-1 text-xs ${met ? "text-green-500" : "text-muted-foreground"}`}>
+                          {met ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />}
+                          {lbl}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  <Button className="gradient-bg w-full" onClick={handleChangePassword} disabled={cpLoading}>
+                    {cpLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : "Update password"}
+                  </Button>
+                </div>
+
+                <div className="h-px bg-border/50" />
+
+                {/* Two-factor authentication */}
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="text-sm font-semibold">Two-factor authentication</p>
@@ -410,6 +514,7 @@ export default function SettingsPage() {
                         {twoFactorEnabled ? "2FA is currently ON" : "2FA is currently OFF"}
                       </span>
                     </div>
+                    {tfaMessage && <p className="text-xs text-primary mt-1">{tfaMessage}</p>}
                   </div>
                   <button
                     onClick={handleToggle2FA}
@@ -421,9 +526,9 @@ export default function SettingsPage() {
                       : <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${twoFactorEnabled ? "translate-x-6" : "translate-x-1"}`} />}
                   </button>
                 </div>
-                {tfaMessage && <p className="text-xs text-primary mt-2">{tfaMessage}</p>}
+
               </div>
-            </div>
+            )}
           </Card>
 
           {/* Delete account */}

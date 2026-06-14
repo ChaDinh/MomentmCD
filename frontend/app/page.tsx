@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Activity, Mail, Lock, Github, Chrome, ArrowRight, Sparkles, User } from "lucide-react";
+import { signIn } from "next-auth/react";
+import { Activity, Mail, Lock, Github, Chrome, ArrowRight, Sparkles, User, Check, X, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,9 +14,18 @@ export default function AuthPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const router = useRouter();
+
+  const passwordChecks = {
+    length: password.length >= 8,
+    upper: /[A-Z]/.test(password),
+    number: /[0-9]/.test(password),
+    special: /[^a-zA-Z0-9]/.test(password),
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -23,6 +33,11 @@ export default function AuthPage() {
     setError("");
 
     if (mode === "register") {
+      if (!Object.values(passwordChecks).every(Boolean)) {
+        setError("Password does not meet the requirements.");
+        setLoading(false);
+        return;
+      }
       if (password !== confirmPassword) {
         setError("Passwords do not match.");
         setLoading(false);
@@ -169,7 +184,7 @@ export default function AuthPage() {
                   <User className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     id="name"
-                    placeholder="Jenish Ranjit"
+                    placeholder="Your full name"
                     className="pl-9"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
@@ -186,7 +201,7 @@ export default function AuthPage() {
                 <Input
                   id="email"
                   type="email"
-                  placeholder="you@momentm.app"
+                  placeholder="Your email address"
                   className="pl-9"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
@@ -208,14 +223,36 @@ export default function AuthPage() {
                 <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <Input
                   id="password"
-                  type="password"
-                  placeholder="••••••••"
-                  className="pl-9"
+                  type={showPassword ? "text" : "password"}
+                  className="pl-9 pr-9"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  tabIndex={-1}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
+              {mode === "register" && password.length > 0 && (
+                <div className="grid grid-cols-2 gap-1 pt-1">
+                  {([
+                    [passwordChecks.length,  "At least 8 characters"],
+                    [passwordChecks.upper,   "1 uppercase letter"],
+                    [passwordChecks.number,  "1 number"],
+                    [passwordChecks.special, "1 special character"],
+                  ] as [boolean, string][]).map(([met, label]) => (
+                    <div key={label} className={`flex items-center gap-1 text-xs ${met ? "text-green-500" : "text-muted-foreground"}`}>
+                      {met ? <Check className="w-3 h-3" /> : <X className="w-3 h-3" />}
+                      {label}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {mode === "register" && (
@@ -225,13 +262,20 @@ export default function AuthPage() {
                   <Lock className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     id="confirm-password"
-                    type="password"
-                    placeholder="••••••••"
-                    className="pl-9"
+                    type={showConfirmPassword ? "text" : "password"}
+                    className="pl-9 pr-9"
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     required
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    tabIndex={-1}
+                  >
+                    {showConfirmPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
               </div>
             )}
@@ -256,10 +300,10 @@ export default function AuthPage() {
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <Button variant="outline" type="button">
+            <Button variant="outline" type="button" onClick={() => signIn("google", { callbackUrl: "/dashboard" })}>
               <Chrome className="w-4 h-4 mr-2" /> Google
             </Button>
-            <Button variant="outline" type="button">
+            <Button variant="outline" type="button" onClick={() => signIn("github", { callbackUrl: "/dashboard" })}>
               <Github className="w-4 h-4 mr-2" /> GitHub
             </Button>
           </div>

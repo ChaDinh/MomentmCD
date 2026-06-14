@@ -1,5 +1,15 @@
+import re
 from django.contrib.auth.models import User
 from rest_framework import serializers
+
+_EMAIL_RE = re.compile(
+    r'^[a-zA-Z0-9]([a-zA-Z0-9._%+\-]*[a-zA-Z0-9])?'   # local part
+    r'@'
+    r'[a-zA-Z0-9]([a-zA-Z0-9\-]*[a-zA-Z0-9])?'         # domain label
+    r'(\.[a-zA-Z0-9]([a-zA-Z0-9\-]*[a-zA-Z0-9])?)*'    # sub-domains
+    r'\.[a-zA-Z]{2,}$'                                   # TLD ≥ 2 chars
+)
+
 
 class SignupSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True)
@@ -9,6 +19,25 @@ class SignupSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ['full_name', 'email', 'password', 'confirm_password']
+
+    def validate_email(self, value):
+        value = value.strip().lower()
+        if '..' in value:
+            raise serializers.ValidationError('Email address contains consecutive dots.')
+        if not _EMAIL_RE.match(value):
+            raise serializers.ValidationError('Enter a valid email address.')
+        return value
+
+    def validate_password(self, value):
+        if len(value) < 8:
+            raise serializers.ValidationError('Password must be at least 8 characters.')
+        if not re.search(r'[A-Z]', value):
+            raise serializers.ValidationError('Password must contain at least one uppercase letter.')
+        if not re.search(r'[0-9]', value):
+            raise serializers.ValidationError('Password must contain at least one number.')
+        if not re.search(r'[^a-zA-Z0-9]', value):
+            raise serializers.ValidationError('Password must contain at least one special character.')
+        return value
 
     def validate(self, data):
         if data['password'] != data['confirm_password']:

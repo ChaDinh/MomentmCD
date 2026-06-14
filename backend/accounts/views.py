@@ -7,7 +7,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from rest_framework_simplejwt.tokens import RefreshToken
 from .serializers import SignupSerializer
-from .models import OTPVerification, PasswordResetToken, UserProfile, Post, Comment, ActivityLog, Loop, LoopMembership, Reward, RewardCode, ClaimedReward, Follow, SleepLog, NutritionLog, UserGoal, WeeklyPlan, UserFitnessProfile
+from .models import OTPVerification, PasswordResetToken, UserProfile, Post, Comment, ActivityLog, Loop, LoopMembership, Reward, RewardCode, ClaimedReward, Follow, SleepLog, NutritionLog, UserGoal, WeeklyPlan, UserFitnessProfile, AIConversation
 import uuid
 import os
 
@@ -18,6 +18,41 @@ def get_tokens_for_user(user):
         'refresh': str(refresh),
         'access': str(refresh.access_token),
     }
+
+
+@api_view(['POST'])
+def social_auth_view(request):
+    email = request.data.get('email')
+    name = request.data.get('name', '')
+    provider = request.data.get('provider', '')
+
+    if not email:
+        return Response({'error': 'Email is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    user, created = User.objects.get_or_create(
+        email=email,
+        defaults={
+            'username': email,
+            'first_name': name.split(' ')[0] if name else '',
+            'last_name': ' '.join(name.split(' ')[1:]) if name and ' ' in name else '',
+        }
+    )
+
+    if created:
+        user.set_unusable_password()
+        user.save()
+        profile = user.userprofile
+        profile.is_verified = True
+        profile.save()
+
+    return Response({
+        'tokens': get_tokens_for_user(user),
+        'user': {
+            'email': user.email,
+            'first_name': user.first_name,
+            'last_name': user.last_name,
+        }
+    })
 
 
 def upload_image_to_supabase(image_file, folder="posts"):
@@ -270,6 +305,32 @@ def reset_password_view(request):
         return Response({'message': 'Password reset successfully! You can now log in.'})
     except PasswordResetToken.DoesNotExist:
         return Response({'error': 'Invalid or expired reset link.'}, status=status.HTTP_400_BAD_REQUEST)
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def change_password_view(request):
+    import re
+    current_password = request.data.get('current_password', '')
+    new_password = request.data.get('new_password', '')
+    confirm_password = request.data.get('confirm_password', '')
+
+    if not request.user.check_password(current_password):
+        return Response({'error': 'Current password is incorrect.'}, status=status.HTTP_400_BAD_REQUEST)
+    if new_password != confirm_password:
+        return Response({'error': 'Passwords do not match.'}, status=status.HTTP_400_BAD_REQUEST)
+    if len(new_password) < 8:
+        return Response({'error': 'Password must be at least 8 characters.'}, status=status.HTTP_400_BAD_REQUEST)
+    if not re.search(r'[A-Z]', new_password):
+        return Response({'error': 'Password must contain at least one uppercase letter.'}, status=status.HTTP_400_BAD_REQUEST)
+    if not re.search(r'[0-9]', new_password):
+        return Response({'error': 'Password must contain at least one number.'}, status=status.HTTP_400_BAD_REQUEST)
+    if not re.search(r'[^a-zA-Z0-9]', new_password):
+        return Response({'error': 'Password must contain at least one special character.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    request.user.set_password(new_password)
+    request.user.save()
+    return Response({'message': 'Password changed successfully.'})
 
 
 # ─── Helper ───────────────────────────────────────────────────────────────────
@@ -768,6 +829,68 @@ def create_loop_view(request):
     return Response(serialize_loop(loop, request.user), status=status.HTTP_201_CREATED)
 
 
+def _loop_email_html(title, body, loop_name, badge_label='Loop', cta_url=None, cta_text='Open Momentum'):
+    button = (
+        f'<a href="{cta_url}" style="display:inline-block;background:#09090b;color:#ffffff;text-decoration:none;'
+        f'padding:13px 28px;border-radius:8px;font-size:14px;font-weight:600;letter-spacing:0.1px;">{cta_text}</a>'
+    ) if cta_url else ''
+
+    return f"""<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;">
+  <table width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:48px 16px;">
+    <tr>
+      <td align="center">
+        <table width="520" cellpadding="0" cellspacing="0" style="max-width:520px;width:100%;background:#ffffff;border-radius:16px;overflow:hidden;box-shadow:0 2px 8px rgba(0,0,0,.08);">
+
+          <tr>
+            <td style="background:#09090b;padding:24px 36px;">
+              <p style="margin:0;font-size:18px;font-weight:700;color:#ffffff;letter-spacing:-0.3px;">Momentum</p>
+            </td>
+          </tr>
+
+          <tr>
+            <td style="padding:36px 36px 12px;">
+              <h1 style="margin:0 0 14px;font-size:22px;font-weight:700;color:#09090b;line-height:1.3;">{title}</h1>
+              <p style="margin:0;font-size:15px;color:#52525b;line-height:1.65;">{body}</p>
+            </td>
+          </tr>
+
+          <tr>
+            <td style="padding:24px 36px;">
+              <table cellpadding="0" cellspacing="0" style="background:#f4f4f5;border-radius:10px;padding:14px 18px;">
+                <tr>
+                  <td>
+                    <p style="margin:0;font-size:11px;font-weight:600;color:#a1a1aa;text-transform:uppercase;letter-spacing:0.6px;">{badge_label}</p>
+                    <p style="margin:4px 0 0;font-size:16px;font-weight:600;color:#09090b;">{loop_name}</p>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <tr>
+            <td style="padding:8px 36px 36px;">
+              {button}
+            </td>
+          </tr>
+
+          <tr>
+            <td style="padding:20px 36px;border-top:1px solid #f4f4f5;">
+              <p style="margin:0 0 6px;font-size:12px;color:#a1a1aa;">You're receiving this because you're a member of Momentum. If this was unexpected, you can safely ignore it.</p>
+              {f'<p style="margin:0;font-size:12px;color:#a1a1aa;">Or copy this link: <a href="{cta_url}" style="color:#71717a;">{cta_url}</a></p>' if cta_url else ''}
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+
+
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def join_loop_view(request, loop_id):
@@ -787,6 +910,40 @@ def join_loop_view(request, loop_id):
 
     if not created:
         return Response({'error': 'Already a member or request pending.'}, status=status.HTTP_400_BAD_REQUEST)
+
+    requester_name = f"{request.user.first_name} {request.user.last_name}".strip() or request.user.email
+    login_url = settings.FRONTEND_URL
+    if loop.is_private:
+        subject = f'New join request for "{loop.name}"'
+        plain = f'{requester_name} has requested to join your loop "{loop.name}".\n\nReview the request: {login_url}'
+        html = _loop_email_html(
+            title='You have a new join request',
+            body=f'<strong>{requester_name}</strong> has requested to join your loop. Head over to Momentum to approve or deny their request.',
+            loop_name=loop.name,
+            cta_url=login_url,
+            cta_text='Review Request',
+        )
+    else:
+        subject = f'{requester_name} joined your loop "{loop.name}"'
+        plain = f'{requester_name} has joined your loop "{loop.name}".\n\nSee your loop: {login_url}'
+        html = _loop_email_html(
+            title=f'{requester_name} joined your loop',
+            body=f'<strong>{requester_name}</strong> just joined your loop. Log in to Momentum to see your growing community.',
+            loop_name=loop.name,
+            cta_url=login_url,
+            cta_text='View Loop',
+        )
+    try:
+        send_mail(
+            subject=subject,
+            message=plain,
+            from_email=settings.DEFAULT_FROM_EMAIL,
+            recipient_list=[loop.created_by.email],
+            html_message=html,
+            fail_silently=False,
+        )
+    except Exception as mail_err:
+        print(f'[join_loop] notify owner email failed: {mail_err}')
 
     return Response({
         'status': membership.status,
@@ -907,6 +1064,24 @@ def approve_request_view(request, membership_id):
         membership = LoopMembership.objects.get(id=membership_id, loop__created_by=request.user)
         membership.status = 'approved'
         membership.save()
+        try:
+            send_mail(
+                subject=f'You\'re in! Your request to join "{membership.loop.name}" was accepted',
+                message=f'Good news! Your request to join the loop "{membership.loop.name}" has been accepted.\n\nLog in to Momentum: {settings.FRONTEND_URL}',
+                from_email=settings.DEFAULT_FROM_EMAIL,
+                recipient_list=[membership.user.email],
+                html_message=_loop_email_html(
+                    title="You're in! 🎉",
+                    body=f'Your request to join this loop has been <strong>accepted</strong>. Log in to Momentum to start participating and connecting with the community.',
+                    loop_name=membership.loop.name,
+                    badge_label='You joined',
+                    cta_url=f"{settings.FRONTEND_URL}",
+                    cta_text='Open Momentum',
+                ),
+                fail_silently=False,
+            )
+        except Exception as mail_err:
+            print(f'[approve_request] notify user email failed: {mail_err}')
         return Response({'message': 'Request approved.'})
     except LoopMembership.DoesNotExist:
         return Response({'error': 'Request not found.'}, status=status.HTTP_404_NOT_FOUND)
@@ -1081,17 +1256,17 @@ def log_activity_view(request):
     if not screenshot_url:
         return Response({'error': 'Failed to upload screenshot. Please try again.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-    # ── Verify with Claude vision ────────────────────────────────────────────
+    # ── Verify with OpenAI vision ────────────────────────────────────────────
     is_verified = False
     verification_status = 'pending'
     verification_reason = ''
 
     try:
-        import anthropic
+        import openai
         import base64
         import json
 
-        client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
+        client = openai.OpenAI(api_key=settings.OPENAI_API_KEY)
 
         prompt = f"""You are verifying a fitness activity log for an app called Momentm.
 The user claims to have done a {activity} workout for {duration} minutes.
@@ -1107,19 +1282,19 @@ Reply with ONLY a JSON object in this exact format, nothing else:
         screenshot_b64 = base64.standard_b64encode(screenshot_bytes).decode('utf-8')
         screenshot_type = screenshot.content_type if screenshot.content_type != 'image/heic' else 'image/jpeg'
 
-        message = client.messages.create(
-            model="claude-sonnet-4-5",
+        response = client.chat.completions.create(
+            model="gpt-4o",
             max_tokens=200,
             messages=[{
                 "role": "user",
                 "content": [
-                    {"type": "image", "source": {"type": "base64", "media_type": screenshot_type, "data": screenshot_b64}},
+                    {"type": "image_url", "image_url": {"url": f"data:{screenshot_type};base64,{screenshot_b64}"}},
                     {"type": "text", "text": prompt}
                 ]
             }]
         )
 
-        raw = message.content[0].text.strip()
+        raw = response.choices[0].message.content.strip()
         if raw.startswith("```"):
             raw = raw.split("```")[1]
             if raw.startswith("json"):
@@ -1128,10 +1303,10 @@ Reply with ONLY a JSON object in this exact format, nothing else:
         is_verified = result.get('verified', False)
         verification_reason = result.get('reason', '')
         verification_status = 'verified' if is_verified else 'rejected'
-        print(f"Claude verification result: {verification_status} - {verification_reason}")
+        print(f"OpenAI verification result: {verification_status} - {verification_reason}")
 
     except Exception as e:
-        print(f"Claude verification error: {e}")
+        print(f"OpenAI verification error: {e}")
         is_verified = False
         verification_status = 'pending'
         verification_reason = 'Verification service unavailable, log saved for manual review.'
@@ -1647,6 +1822,7 @@ def rewards_view(request):
     return Response({
         'available_points': available,
         'is_premium': profile.is_premium_active,
+        'subscription_tier': profile.subscription_tier if profile.is_premium_active else 'free',
         'rewards': data,
     })
 
@@ -1999,15 +2175,20 @@ def activate_premium_view(request):
         from .models import UserProfile
         profile = UserProfile.objects.create(user=request.user)
 
+    tier = request.data.get('tier', 'premium')
+    if tier not in ('premium', 'pro'):
+        tier = 'premium'
     now = timezone.now()
     if profile.is_premium and profile.premium_expires_at and profile.premium_expires_at > now:
         profile.premium_expires_at += datetime.timedelta(days=30)
     else:
         profile.is_premium = True
         profile.premium_expires_at = now + datetime.timedelta(days=30)
+    profile.subscription_tier = tier
     profile.save()
     return Response({
         'is_premium': True,
+        'subscription_tier': tier,
         'premium_expires_at': profile.premium_expires_at.isoformat(),
     })
 
@@ -2624,3 +2805,44 @@ def fitness_profile_view(request):
         'dietary_restrictions': profile.dietary_restrictions,
         'injuries': profile.injuries,
     })
+
+# ── AI Conversations ────────────────────────────────────────────────────────
+
+def _conv_json(c):
+    return {
+        'id': str(c.id),
+        'title': c.title,
+        'messages': c.messages,
+        'createdAt': int(c.created_at.timestamp() * 1000),
+    }
+
+
+@api_view(['GET', 'POST'])
+@permission_classes([IsAuthenticated])
+def ai_conversations_view(request):
+    if request.method == 'GET':
+        convs = AIConversation.objects.filter(user=request.user)
+        return Response([_conv_json(c) for c in convs])
+
+    title = request.data.get('title', 'New Chat')
+    messages = request.data.get('messages', [])
+    conv = AIConversation.objects.create(user=request.user, title=title, messages=messages)
+    return Response(_conv_json(conv), status=status.HTTP_201_CREATED)
+
+
+@api_view(['PUT', 'DELETE'])
+@permission_classes([IsAuthenticated])
+def ai_conversation_detail_view(request, conv_id):
+    try:
+        conv = AIConversation.objects.get(id=conv_id, user=request.user)
+    except AIConversation.DoesNotExist:
+        return Response({'error': 'Not found'}, status=status.HTTP_404_NOT_FOUND)
+
+    if request.method == 'DELETE':
+        conv.delete()
+        return Response({'ok': True})
+
+    conv.title = request.data.get('title', conv.title)
+    conv.messages = request.data.get('messages', conv.messages)
+    conv.save()
+    return Response(_conv_json(conv))
